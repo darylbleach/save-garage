@@ -99,6 +99,7 @@ class Classify(unittest.TestCase):
             scripts.mkdir()
             (scripts / 'launch_xbox_app_broker.ps1').write_text('')
             with patch.object(native_bridge, 'os', SimpleNamespace(name='nt', environ={})), \
+                 patch.object(native_bridge, 'native_machine_info', lambda: ('AMD64', 'test')), \
                  patch.object(native_bridge, 'broker_command', lambda *a: ['x']), \
                  patch.object(native_bridge, 'xbox_app_installed', lambda: False), \
                  patch.object(native_bridge.subprocess, 'run', lambda *a, **k: SimpleNamespace(returncode=1)):

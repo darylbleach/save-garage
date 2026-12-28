@@ -22,9 +22,9 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
         with: {persist-credentials: false}
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
         with: {python-version: '3.12'}
       - run: scripts/build_macos.sh
       - name: Start the app and ask it for its state
@@ -33,7 +33,7 @@ jobs:
           for arch in arm64 x86_64; do
             lipo "$APP" -verify_arch $arch
           done
-          SAVEGARAGE_DATA="$RUNNER_TEMP/data" SAVEGARAGE_NO_WINDOW=1 "$APP" --no-browser --port 7399 > "$RUNNER_TEMP/app.log" 2>&1 &
+          SAVEGARAGE_DATA="$RUNNER_TEMP/data" "$APP" --no-browser --port 7399 > "$RUNNER_TEMP/app.log" 2>&1 &
           for i in $(seq 60); do
             if curl -fsS http://127.0.0.1:7399/api/state -o "$RUNNER_TEMP/state.json"; then break; fi
             sleep 1
@@ -44,7 +44,7 @@ jobs:
           print('xboxCloud.supported:', state['xboxCloud']['supported'])
           assert state['xboxCloud']['supported'] is False
           PY
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
           name: SaveGarage-macos-unsigned
           path: build_out/dist/SaveGarage-macos.zip
@@ -54,9 +54,9 @@ jobs:
     runs-on: windows-11-arm
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
         with: {persist-credentials: false}
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
         with: {python-version: '3.12', architecture: x64}
       - run: python -m pip install -q -r requirements.txt pytest
       - name: The Xbox app's helper starts as ARM64 from an x64 Save Garage
