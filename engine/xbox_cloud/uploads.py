@@ -95,6 +95,28 @@ def take_lock(storage,record,wait=None):
             raise
 
 
+# An index update whose answer never came may still have replaced the save. Reported as a failure, the send looked undone
+# while the cloud held it, and the next one was refused with xbox_cloud_changed. The cloud itself says which it was: its
+# file list then names the new objects, whose ids no other device can have written. The update is never sent again.
+LANDED_WAITS=(0,2)
+
+
+def unanswered(exc):
+    status=getattr(exc,'status',None)
+    if status is not None:return 500<=int(status)<=599
+    return isinstance(exc,errors.NetFailure)
+
+
+def landed(storage,name,intended):
+    """True when the cloud's file list for name is the intended one. False when it isn't, or can't be read now."""
+    for seconds in LANDED_WAITS:
+        if seconds:time.sleep(seconds)
+        try:
+            if reference_fingerprint(storage.manifest(name)[0])==reference_fingerprint(intended):return True
+        except Exception:pass
+    return False
+
+
 def execute(storage,directory,after_path,progress=lambda *args,**kwargs:None,wait=None):
     directory=Path(directory);plan,source=validate_plan(directory);require_gta6(plan['target']);require_gta6(storage.target)
     if not same_target(plan['target'],storage.target) or storage.identity.xuid!=plan['target']['xuid']:raise ToolError('The connected account or game differs from the upload preview')
@@ -148,7 +170,11 @@ def execute(storage,directory,after_path,progress=lambda *args,**kwargs:None,wai
             status={'name':name,'state':'index-update-started','intended':intended,'expected':expected}
             journal['containers'].append(status);record('BeforeUpdateSavedGame')
             update_attempted=True
-            storage.update(before['container'],intended,etag);updated=True;record('UpdateSavedGame')
+            try:storage.update(before['container'],intended,etag)
+            except Exception as exc:
+                if not unanswered(exc) or not landed(storage,name,intended):raise
+                record('UpdateSavedGameUnanswered',error_type=type(exc).__name__)
+            updated=True;record('UpdateSavedGame')
             returned,_=storage.manifest(name)
             if reference_fingerprint(returned)!=reference_fingerprint(intended):raise ToolError('Cloud reference verification failed')
             for atom in atoms_of(returned):

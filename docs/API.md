@@ -3534,7 +3534,11 @@ the save's own header (0x20, ISO 8601 in UTC), and `cloudAt`, when the console l
 (the container's `clientFileTime`, or null).
 
 `xboxCloud.transfer.status` is `running`, `verified` or `error`. A timer, HTTP acceptance or screen navigation is never
-evidence of a successful send. A failed or uncertain send keeps its pre-write recovery point when one exists. The
+evidence of a successful send. A failed or uncertain send keeps its pre-write recovery point when one exists. When the
+index update gets no answer, the cloud's file list is read to see whether it landed; the update itself is never sent
+again. A send that stops part way leaves `unsettled.json` in its download: the next send reads which saves reached the
+cloud, takes the cloud as it is now as the download with the unsent edits carried over, and sends only the rest. A save
+that anything else changed since is still refused (`xbox_cloud_changed`). The
 Connected Storage journal is local runtime recovery data and contains no authentication credential. Uploads are not
 automatically retried. The existing local format APIs and PlayStation transfer endpoints keep their original meaning.
 Errors: `xbox_windows_required` (not Windows; refused before a job starts), `xbox_confirm_needed` (upload or restore

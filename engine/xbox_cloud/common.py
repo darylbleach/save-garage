@@ -80,11 +80,27 @@ def write_json(path, data, *, exclusive=False):
     if exclusive:
         with path.open("xb") as f:
             f.write(raw)
+            f.flush()
+            os.fsync(f.fileno())
         return
     temp = path.with_name(path.name + "." + uuid.uuid4().hex + ".tmp")
     try:
         with temp.open("xb") as f:
             f.write(raw)
+            f.flush()
+            os.fsync(f.fileno())
+        atomic_replace(temp, path)
+    finally:
+        temp.unlink(missing_ok=True)
+
+
+def write_bytes(path, data):
+    """Replaces a file in one step, on the disk before the old one goes: a crash or power cut never leaves half a save."""
+    path = Path(path)
+    temp = path.with_name(path.name + "." + uuid.uuid4().hex + ".tmp")
+    try:
+        with temp.open("xb") as f:
+            f.write(data)
             f.flush()
             os.fsync(f.fileno())
         atomic_replace(temp, path)

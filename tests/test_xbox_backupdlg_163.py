@@ -45,7 +45,7 @@ class BackupDialog(TX.CloudRoundTrips):
         with run, ps:
             self.c.choose_backup()
         self.assertIsNotNone(self.c.exported)
-        self.assertEqual(self.c.exported.parent, self.data / 'dest')
+        self.assertEqual(self.c.exported.parent, (self.data / 'dest').resolve())    # Windows may give a short 8.3 temp path
         self.assertTrue((self.c.exported / 'backup.json').exists())
         self.assertEqual(app.JOB.get('stage'), 'xbox_backup_saved')
 
