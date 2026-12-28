@@ -647,6 +647,10 @@ lists what happened.
 LotteWS's tests on the Xbox: the BuckMe balance, Strength level 5, and Focus and Cardio level 4 worked; **9,999 sticky
 bombs and storing a police vehicle didn't**. Restoring a backup and editing an earlier download again weren't tested.
 
+**Editing on a Mac or Linux:** Save Garage opens, edits and exports an Xbox save there, but only Windows can send it to
+the Xbox, because the transfer uses the Windows Xbox app's sign-in. Export the Xbox files on the Mac, copy the zip to a
+Windows PC, and use **Open a save from this computer** there, then **Send to Xbox**.
+
 **Open a save from this computer** (on the Xbox cloud saves page) puts someone else's save, or your own from another
 platform, in one of your Xbox slots. Experimental, tested on an Xbox by a player
 ([#385](https://github.com/NotHGM/save-garage/issues/385)): a heavily edited PS5 save loaded fine on a stock Xbox, with

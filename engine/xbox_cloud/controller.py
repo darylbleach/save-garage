@@ -14,7 +14,8 @@ import sys
 import uuid
 
 from . import backup, discovery, errors, uploads, workspaces
-from .common import GTA6_TITLE_ID, ToolError, read_json, require_gta6, safe_file, sha
+from .common import (GTA6_TITLE_ID, ToolError, canonical, read_json, require_gta6, safe_file, sha, write_bytes,
+                     write_json)
 
 
 gta_vi = discovery.gta_vi_name
@@ -25,6 +26,7 @@ XBOX_APP = r'shell:AppsFolder\Microsoft.GamingApp_8wekyb3d8bbwe!Microsoft.Xbox.A
 # In an editor's session folder (1.53.0): the save each slot opened with, as the download held it (<slot>), and the sha256 of
 # what the editor last wrote into the download for it (<slot>.written), so an Undo puts the opened save back (prepare_edits)
 BASE_DIR = 'xbox-base'
+UNSETTLED = 'unsettled.json'                    # in a download: the send from it that stopped part way (settle)
 STAMP_RE = re.compile(r'[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}-[0-9]{2}_[0-9]{6}')
 OP_RE = re.compile(r'[0-9a-f]{32}')             # a send's or restore's folder in xbox-cloud/transfers
 KEPT_ID_RE = re.compile(r'd-(%s)|t-(%s)' % (STAMP_RE.pattern, OP_RE.pattern))
@@ -401,8 +403,8 @@ class Controller:
                 else:
                     continue
                 if data.read_bytes() != raw:
-                    data.write_bytes(raw)
-                    safe_file(self.batch, save['headerPath']).write_bytes(X.save_game_header(raw))
+                    write_bytes(data, raw)
+                    write_bytes(safe_file(self.batch, save['headerPath']), X.save_game_header(raw))
                 if base.parent.is_dir():
                     if slot['modified']:
                         written.write_text(sha(raw), 'utf-8')
@@ -424,7 +426,7 @@ class Controller:
                 raise ToolError('xbox_keys_missing')
             decoded, _ = X.decode(raw, keys)     # authenticates the complete ASAV before any network write
             self.app.validate_recovery(decoded)
-            safe_file(self.batch, s['headerPath']).write_bytes(X.save_game_header(raw))
+            write_bytes(safe_file(self.batch, s['headerPath']), X.save_game_header(raw))
         return [c['name'] for c in changed]
 
     def target_save(self, container):
@@ -490,8 +492,8 @@ class Controller:
         self.prepare_edits()                    # keep edits already saved in the other slots
         self.leave_editor()
         self.editor = None
-        safe_file(self.batch, save['dataPath']).write_bytes(raw)
-        safe_file(self.batch, save['headerPath']).write_bytes(X.save_game_header(raw))
+        write_bytes(safe_file(self.batch, save['dataPath']), raw)
+        write_bytes(safe_file(self.batch, save['headerPath']), X.save_game_header(raw))
         placed = read_json(self.batch / 'placed.json') if (self.batch / 'placed.json').is_file() else {}
         placed[save['container']] = save['replaced'] = dict(source, replacing=save['title'])
         (self.batch / 'placed.json').write_text(json.dumps(placed), 'utf-8')
@@ -647,7 +649,13 @@ class Controller:
                 if not (root / 'workspace.json').exists():
                     workspaces.create(root)
             else:
+                settled = self.settle()
                 selected = self.prepare_edits()
+                if not selected and settled:
+                    # the send before this one had reached the cloud after all, and nothing was edited since
+                    self.transfer.update(status='verified')
+                    self.app.stage('xbox_uploaded')
+                    return
                 if not selected:
                     # xbox_sent_already: this download is the cloud read back after a send, and nothing changed since
                     raise ToolError('xbox_sent_already' if self.sent else 'xbox_no_changes')
@@ -673,10 +681,71 @@ class Controller:
             if (not restore or point) and 'directory' in locals() and (directory / 'journal.json').exists():
                 journal = read_json(directory / 'journal.json')
                 if journal.get('containers'):
+                    if not restore:
+                        self.note_unsettled(operation)
                     before = Path(journal['before'])
                     backup.verify(before)
                     self.restore_point = (before, selected)
             raise
+
+    def note_unsettled(self, operation):
+        """A send stopped after it began to replace saves: kept with the download, so the next send, after a restart
+        too, first looks at which of them reached the cloud (settle)."""
+        try:
+            write_json(self.batch / UNSETTLED, {'transfer': operation})
+        except OSError as e:
+            self.app.log('Could not note the unfinished send (%s)' % type(e).__name__)
+
+    def settle(self):
+        """Before a send: finish what a send that stopped part way left open. Its saves that did reach the cloud made
+        the download out of date, so the next send was refused with xbox_cloud_changed, and downloading again left
+        out the edits that hadn't been sent. The cloud as it is now becomes the download, with every edit carried
+        over, only when each difference from the old download is that send's own: a save the game or another device
+        changed since is refused as before, and nothing here writes to the cloud. True when a save had reached it."""
+        note = self.batch / UNSETTLED if self.batch else None
+        if not note or not note.is_file():
+            return False
+        operation = str(read_json(note).get('transfer'))
+        directory = self.root / 'transfers' / operation
+        if not OP_RE.fullmatch(operation) or not (directory / 'journal.json').is_file():
+            note.unlink()
+            return False
+        journal = read_json(directory / 'journal.json')
+        done = {r['name'] for r in uploads.reconcile(self.storage, directory)['containers'] if r['verified']}
+        if not done:
+            note.unlink()                       # nothing of it is in the cloud: the usual checks decide
+            return False
+        self.app.stage('xbox_uploading')
+        self.prepare_edits()
+        now_dir = directory / ('settled-' + uuid.uuid4().hex)
+        fresh = backup.backup(self.storage, now_dir)
+        w, old = workspaces.load(self.batch)
+        intended = {c['name']: c['intended'] for c in journal['containers']}
+        carry = done | {c['name'] for c in workspaces.describe(self.batch) if c['changed']}
+        for name in carry:
+            cloud = backup.select_container(fresh, name, 'cloud')
+            manifest = read_json(safe_file(now_dir, cloud['manifest_path']))
+            if name in done:
+                same = uploads.reference_fingerprint(manifest) == uploads.reference_fingerprint(intended[name])
+            else:
+                was = backup.select_container(old, name, 'download')
+                same = bool(was.get('etag')) and cloud['etag'] == was['etag'] and \
+                    canonical(manifest) == canonical(read_json(safe_file(self.batch, was['manifest_path'])))
+            if not same:
+                raise ToolError('Cloud save changed since download; download a fresh copy before editing')
+        new = workspaces.create(now_dir)
+        paths = {(c['name'], f['name']): f['path'] for c in new['containers'] for f in c['files']}
+        for c in w['containers']:
+            for f in c['files'] if c['name'] in carry else ():
+                write_bytes(safe_file(now_dir, paths[c['name'], f['name']]), safe_file(self.batch, f['path']).read_bytes())
+        placed = self.batch / 'placed.json'
+        previous = self.batch
+        if not self.adopt({'after': str(now_dir)}, placed=placed.read_bytes() if placed.is_file() else None):
+            return False
+        (previous / UNSETTLED).unlink(missing_ok=True)
+        self.restore_point = (Path(journal['before']), [n for n in intended if n in done])
+        self.app.log('The last send had reached the Xbox cloud for %d save(s), checked there now.' % len(done))
+        return True
 
     def lock_wait(self, seconds, attempt, tries):
         """Another device holds the cloud's lock (uploads.take_lock, 1.57.0): wait before asking again, with the seconds
@@ -692,7 +761,7 @@ class Controller:
                 if self.transfer is not None:
                     self.transfer.pop('lockWait', None)
 
-    def adopt(self, journal, restore=False):
+    def adopt(self, journal, restore=False, placed=None):
         """After a verified send or restore: the cloud as Save Garage read it back then (the journal's 'after' backup)
         becomes the download, copied to downloads/<time> as Download saves would make it, with sent.json saying it
         came from a send. The editor stays open with its edits. Before 1.53.0 the download stayed the one from before
@@ -705,6 +774,8 @@ class Controller:
         folder = self.root / 'downloads' / stamp()
         workspaces.copy_workspace(Path(after), folder)
         (folder / 'sent.json').write_text(json.dumps({'restore': bool(restore), 'from': self.batch.name}), 'utf-8')
+        if placed is not None:
+            (folder / 'placed.json').write_bytes(placed)
         w, b = workspaces.load(folder)
         saves = self.story_saves(folder, b, w)
         if {s['container'] for s in saves} != {s['container'] for s in self.saves}:

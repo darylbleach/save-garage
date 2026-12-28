@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import os
 from pathlib import Path
 
 from .common import ToolError, canonical, now, read_json, safe_file, sha, write_json
@@ -43,6 +44,8 @@ def backup(storage, out):
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("xb") as f:
             f.write(data)
+            f.flush()
+            os.fsync(f.fileno())                # a send replaces the cloud's saves next: this copy has to be on the disk
         inventory[relative] = {"size": len(data), "sha256": sha(data)}
     records = []
     for index, container in enumerate(containers):
