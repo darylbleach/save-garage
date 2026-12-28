@@ -19,6 +19,9 @@ concurrency:
 
 jobs:
   mac:
+    # Manual only: GitHub's hosted macOS runners are often unavailable and leave the PR red with cancelled jobs. The
+    # universal2 build is verified on real Apple silicon (M3, macOS 26) instead; run this by hand with "Run workflow".
+    if: github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix: {os: [macos-26, macos-15-intel]}
