@@ -19,6 +19,8 @@ concurrency:
 
 jobs:
   mac:
+    # only when started by hand (Actions, Run workflow): GitHub may have no free Mac, which would leave a pull request red
+    if: github.event_name == 'workflow_dispatch'
     runs-on: macos-15-intel      # the build is universal; GitHub often has no free arm64 Mac
     timeout-minutes: 40
     steps:
