@@ -1,0 +1,81 @@
+# Checks two ways to use Save Garage with an Xbox from a Mac, on GitHub's own machines and without any secret or account:
+#   mac: builds the Mac app with scripts/build_macos.sh, starts it, and keeps the unsigned app as an artifact.
+#   windows-arm: Windows on ARM is what a virtual machine on an Apple silicon Mac runs. Save Garage runs there as an x64
+#     program, and the Xbox app's sign-in needs an ARM64 PowerShell: this checks that it gets one, then runs the Xbox tests.
+#     No Xbox app is signed in there, so the sign-in itself and a real send aren't covered.
+name: Mac build and Windows on ARM
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['.github/workflows/mac-and-arm.yml', 'scripts/build_macos.sh', 'engine/xbox_cloud/**', 'engine/main.py', 'engine/macwindow.py', 'requirements.txt']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-and-arm-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: scripts/build_macos.sh
+      - name: Start the app and ask it for its state
+        run: |
+          APP="$PWD/build_out/dist/SaveGarage.app/Contents/MacOS/SaveGarage"
+          for arch in arm64 x86_64; do
+            lipo "$APP" -verify_arch $arch
+          done
+          SAVEGARAGE_DATA="$RUNNER_TEMP/data" SAVEGARAGE_NO_WINDOW=1 "$APP" --no-browser --port 7399 > "$RUNNER_TEMP/app.log" 2>&1 &
+          for i in $(seq 60); do
+            if curl -fsS http://127.0.0.1:7399/api/state -o "$RUNNER_TEMP/state.json"; then break; fi
+            sleep 1
+          done
+          python3 - "$RUNNER_TEMP/state.json" <<'PY' || { cat "$RUNNER_TEMP/app.log"; exit 1; }
+          import json, sys
+          state = json.load(open(sys.argv[1]))
+          print('xboxCloud.supported:', state['xboxCloud']['supported'])
+          assert state['xboxCloud']['supported'] is False
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SaveGarage-macos-unsigned
+          path: build_out/dist/SaveGarage-macos.zip
+          if-no-files-found: error
+
+  windows-arm:
+    runs-on: windows-11-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12', architecture: x64}
+      - run: python -m pip install -q -r requirements.txt pytest
+      - name: The Xbox app's helper starts as ARM64 from an x64 Save Garage
+        shell: python
+        run: |
+          import os, platform, subprocess, sys, tempfile
+          sys.path[:0] = ['engine', 'vendor']
+          from xbox_cloud import native_bridge as nb
+          out = os.path.join(tempfile.mkdtemp(), 'arch.txt')
+          script = ("[IO.File]::WriteAllText('%s', [string][System.Runtime.InteropServices.RuntimeInformation]"
+                    "::ProcessArchitecture)" % out)
+          command, notes = [nb.powershell(), '-NoProfile', '-NonInteractive', '-Command', script], []
+          print('Windows', platform.version(), '; this Python', sys.version)
+          print('plain start:', subprocess.run(command).returncode, open(out).read())
+          os.remove(out)
+          result = nb.run_launcher(command, 60, notes)
+          arch = open(out).read()
+          print('launcher:', result.returncode, arch, notes)
+          assert nb.native_machine() == 'ARM64' and arch == 'Arm64' and 'launcher started as ARM64' in notes
+      - name: Xbox tests
+        shell: bash
+        run: python -m pytest -q tests/test_xbox*.py

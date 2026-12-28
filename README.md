@@ -640,16 +640,19 @@ token or cookie reaches Save Garage or is written to disk, and the script instal
 your gamertag and your game history (to find GTA VI), and reads or writes only GTA VI's own cloud storage (title
 `7952987A`). Microsoft doesn't offer this to other apps, so it may stop working at any time, and Microsoft doesn't
 support replacing cloud saves this way: use it at your own risk, with a copy of your save.
-It isn't tested on Windows on ARM (an ARM laptop): the script loads the Xbox app's sign-in into the PC's own
-PowerShell, and if that doesn't start there, Save Garage says so. When a step fails, **Show details** under the message
+**Windows on ARM** (Snapdragon laptops, and Windows in a virtual machine on an Apple silicon Mac) needs Windows 11 24H2
+or newer: a player sent a save from a Snapdragon PC to an Xbox and loaded it there
+([#187](https://github.com/NotHGM/save-garage/issues/187)). A virtual machine on a Mac isn't tested yet: see
+[An Xbox save with only a Mac](docs/xbox-on-a-mac.md). When a step fails, **Show details** under the message
 lists what happened.
 
 LotteWS's tests on the Xbox: the BuckMe balance, Strength level 5, and Focus and Cardio level 4 worked; **9,999 sticky
 bombs and storing a police vehicle didn't**. Restoring a backup and editing an earlier download again weren't tested.
 
 **Editing on a Mac or Linux:** Save Garage opens, edits and exports an Xbox save there, but only Windows can send it to
-the Xbox, because the transfer uses the Windows Xbox app's sign-in. Export the Xbox files on the Mac, copy the zip to a
-Windows PC, and use **Open a save from this computer** there, then **Send to Xbox**.
+the Xbox, because the transfer uses the Windows Xbox app's sign-in. Without a Windows PC, run Windows in a virtual machine
+on the Mac: [An Xbox save with only a Mac](docs/xbox-on-a-mac.md). With one, export the Xbox files on the Mac, copy the
+zip to the PC, and use **Open a save from this computer** there, then **Send to Xbox**.
 
 **Open a save from this computer** (on the Xbox cloud saves page) puts someone else's save, or your own from another
 platform, in one of your Xbox slots. Experimental, tested on an Xbox by a player
